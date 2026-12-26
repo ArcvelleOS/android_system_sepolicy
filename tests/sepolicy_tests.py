@@ -326,10 +326,24 @@ def TestIsolatedAttributeConsistency(test_policy):
             and tclass in permissionAllowList["isolated_compute_allowed"]
         )
 
-    def checkPermissions(permissions):
+    def checkPermissions(source, permissions):
         violated_permissions = []
         for perm in permissions:
             tctx, tclass, p = perm.split(":")
+            # Qualcomm's isolated inference client discovers the compute DSP
+            # over AIDL or HIDL. Only accept discovery on the matching registry.
+            if (
+                source == "isolated_compute_app"
+                and p == "find"
+                and (tctx, tclass) in {
+                    ("vendor_hal_dspmanager_aidlservice", "service_manager"),
+                    ("vendor_hal_dspmanager_hwservice", "hwservice_manager"),
+                }
+                and source in test_policy.pol.QueryTypeAttribute(
+                    Type="vendor_hal_dspmanager_client", IsAttr=True, IgnoreMissing=True
+                )
+            ):
+                continue
             tctx = resolveHalServerSubtype(tctx)
             # check unwanted permissions
             if not checkIsolatedComputeAllowed(tctx, tclass) and (
@@ -365,7 +379,7 @@ def TestIsolatedAttributeConsistency(test_policy):
             if rule.tctx not in [subType, subType + "_userfaultfd"]
         }
         deltaPermissionSet = typePermissionSet.difference(basePermissionSet)
-        violated_permissions = checkPermissions(list(deltaPermissionSet))
+        violated_permissions = checkPermissions(subType, deltaPermissionSet)
         for perm in violated_permissions:
             tctx, tclass, p = perm.split(":")
             ret += f"allow {subType} {tctx}:{tclass} {p} \n"
